@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音声認識・ブラウザ診断</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fa;--card:#fff;--ink:#172033;--muted:#647087;--line:#dce2ec;--blue:#2457d6;--green:#147a45;--red:#b42318;--amber:#946200}
+@media(prefers-color-scheme:dark){:root{--bg:#101522;--card:#192235;--ink:#edf2ff;--muted:#aab5ca;--line:#344158;--blue:#83a7ff;--green:#65d69a;--red:#ff8b83;--amber:#ffd166}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:850px;margin:auto;padding:22px 15px 48px}h1{font-size:1.55rem;margin:.2rem 0}h2{font-size:1.08rem;margin:0 0 10px}
+p{margin:.45rem 0}.sub,.hint{color:var(--muted);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:16px;margin:14px 0;box-shadow:0 3px 14px #00000008}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.item{border:1px solid var(--line);border-radius:11px;padding:12px;min-width:0}
+.name{font-weight:650}.status{font-weight:700;font-size:.9rem;margin-top:5px}.detail{font-size:.88rem;color:var(--muted);overflow-wrap:anywhere}
+.ok{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}.neutral{color:var(--muted)}
+button,select{font:inherit;border-radius:10px;padding:11px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--blue);color:white;border:0;font-weight:650;cursor:pointer;margin:4px 5px 4px 0}
+button.secondary{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:12px}
+#transcript{white-space:pre-wrap;min-height:70px;background:var(--bg);padding:12px;border-radius:9px;border:1px solid var(--line)}
+#log{white-space:pre-wrap;max-height:260px;overflow:auto;font:12px/1.5 ui-monospace,monospace;background:var(--bg);padding:12px;border-radius:9px}
+label{display:block;font-weight:600;margin:8px 0 4px}select{width:100%;max-width:260px}
+.notice{border-left:4px solid var(--amber);padding:9px 12px;background:var(--bg);border-radius:5px}
+footer{margin-top:18px;color:var(--muted);font-size:.84rem}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>音声認識・ブラウザ診断</h1>
+<p class="sub">マイク、ブラウザAPI、権限、音声認識の動作を個別に確認します。</p>
+</header>
+
+<section class="card">
+<h2>診断対象</h2>
+<div class="grid">
+ <div class="item"><div class="name">ブラウザ</div><div id="browser" class="detail">確認中…</div></div>
+ <div class="item"><div class="name">安全な接続</div><div id="secure" class="status neutral">未確認</div><div id="secureDetail" class="detail"></div></div>
+ <div class="item"><div class="name">音声認識API</div><div id="api" class="status neutral">未確認</div><div id="apiDetail" class="detail"></div></div>
+ <div class="item"><div class="name">マイク権限ポリシー</div><div id="policy" class="status neutral">未確認</div><div id="policyDetail" class="detail"></div></div>
+ <div class="item"><div class="name">マイク権限状態</div><div id="permission" class="status neutral">未確認</div><div id="permissionDetail" class="detail"></div></div>
+</div>
+<div class="actions"><button id="basicBtn">基本診断を実行</button></div>
+<p class="hint">基本診断はマイクを起動しません。マイクテスト・音声認識テストは下のボタンを押したときだけ開始します。</p>
+</section>
+
+<section class="card">
+<h2>1. マイク動作テスト</h2>
+<p>ボタンを押すとブラウザがマイク使用許可を求めます。許可後、音量メーターが反応するか確認できます。</p>
+<div class="actions"><button id="micStart">マイクテスト開始</button><button id="micStop" class="secondary" disabled>停止</button></div>
+<div class="item"><div class="name">入力レベル</div><div id="level" class="status neutral">未測定</div><div id="levelDetail" class="detail">マイクテスト開始後に表示します。</div></div>
+<p id="micResult" class="detail" aria-live="polite"></p>
+</section>
+
+<section class="card">
+<h2>2. 音声認識テスト</h2>
+<p>短い文章を普通の声で話してください。認識結果とエラーコードを表示します。</p>
+<label for="lang">認識言語</label>
+<select id="lang"><option value="ja-JP">日本語</option><option value="en-US">英語</option></select>
+<div class="actions"><button id="speechStart">音声認識を開始</button><button id="speechStop" class="secondary" disabled>認識を終了</button></div>
+<div id="speechStatus" class="status neutral">待機中</div>
+<div id="transcript">ここに認識結果が表示されます。</div>
+<p id="speechDetail" class="detail" aria-live="polite"></p>
+</section>
+
+<section class="card">
+<h2>3. 診断ログ</h2>
+<p class="hint">エラー名・発生時刻・ブラウザ情報を記録します。音声そのものはこのページで録音・保存しません。音声認識サービス側の処理方式はブラウザにより異なります。</p>
+<div class="actions"><button id="copy" class="secondary">ログをコピー</button><button id="download" class="secondary">ログを保存</button><button id="clear" class="secondary">ログを消去</button></div>
+<pre id="log">診断開始前です。</pre>
+</section>
+
+<section class="card">
+<h2>結果の読み方</h2>
+<ul>
+<li><b>マイクテスト成功・音声認識失敗：</b>マイク自体より、音声認識APIの対応・認識サービス・通信・組織ポリシーなどが疑われます。</li>
+<li><b>NotAllowedError：</b>マイク権限拒否、サイト設定、OS設定、またはPermissions-Policyによる制限の可能性があります。</li>
+<li><b>service-not-allowed：</b>認識サービスが利用できない、またはブラウザ・管理ポリシー等で制限されている可能性があります。</li>
+<li><b>network：</b>認識サービスへの通信障害やネットワーク制限の可能性があります。</li>
+<li><b>API非対応：</b>そのブラウザ環境ではWeb Speech APIが提供されていない可能性があります。</li>
+</ul>
+<div class="notice">このページだけで学校・組織の管理者設定を断定することはできません。別のネットワークや別の端末・ブラウザとの比較、管理者への確認が必要になる場合があります。</div>
+</section>
+
+<footer>
+この診断ページは外部ライブラリ・外部APIに接続しません。音声認識テストでは、ブラウザ標準の音声認識機能が利用されます。ブラウザによっては音声が外部サービスに送信されるため、個人情報や機密情報は話さないでください。
+</footer>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ const logs=[];
+ function log(msg){const line=`[${new Date().toLocaleString()}] ${msg}`;logs.push(line);$('log').textContent=logs.join('\\n');}
+ function set(id,status,detail='',kind='neutral'){ $(id).textContent=status;$(id).className='status '+kind; const d=$(id+'Detail');if(d)d.textContent=detail;}
+ function browserName(){const u=navigator.userAgent; if(/CriOS/.test(u))return 'Chrome on iOS';if(/Chrome/.test(u)&&!/Edg/.test(u))return 'Chrome';if(/Edg/.test(u))return 'Edge';if(/Firefox/.test(u))return 'Firefox';if(/Safari/.test(u))return 'Safari';return '判別できません';}
+ $('browser').textContent=browserName()+' / '+navigator.userAgent;
+ set('secure',window.isSecureContext?'安全なコンテキスト':'安全な接続ではない可能性',location.protocol+' / '+location.hostname,window.isSecureContext?'ok':'warn');
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ set('api',SR?'利用可能':'未対応または無効',SR?'SpeechRecognition が見つかりました':'SpeechRecognition / webkitSpeechRecognition が見つかりません',SR?'ok':'bad');
+ try{
+  const pp=document.permissionsPolicy||document.featurePolicy;
+  if(pp&&typeof pp.allowsFeature==='function'){
+   const allowed=pp.allowsFeature('microphone');
+   set('policy',allowed?'マイク機能は許可':'マイク機能が制限されている可能性', 'Permissions Policy: microphone = '+allowed,allowed?'ok':'bad');
+  }else set('policy','判定できません','このブラウザではポリシー確認APIが利用できません','warn');
+ }catch(e){set('policy','確認エラー',e.message,'warn');}
+ async function permissionCheck(){
+  if(!navigator.permissions?.query){set('permission','判定できません','Permissions APIに非対応','warn');return;}
+  try{const p=await navigator.permissions.query({name:'microphone'});set('permission',p.state, 'Permissions APIの返却値',p.state==='granted'?'ok':p.state==='denied'?'bad':'warn');p.onchange=()=>{set('permission',p.state,'権限状態が変化しました',p.state==='granted'?'ok':p.state==='denied'?'bad':'warn');log('マイク権限状態: '+p.state);};}
+  catch(e){set('permission','判定できません',e.name+': '+e.message,'warn');}
+ }
+ permissionCheck();
+ $('basicBtn').onclick=()=>{log('基本診断を実行');$('browser').textContent=browserName()+' / '+navigator.userAgent;log('SecureContext='+window.isSecureContext);log('SpeechRecognition='+!!SR);log('getUserMedia='+!!navigator.mediaDevices?.getUserMedia);permissionCheck();};
+ let stream=null,ctx=null,raf=0;
+ $('micStart').onclick=async()=>{
+  if(!navigator.mediaDevices?.getUserMedia){$('micResult').textContent='getUserMediaが利用できません。HTTPS等の安全な接続か確認してください。';log('マイクAPI非対応');return;}
+  try{
+   stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   $('micResult').textContent='マイクを取得できました。周囲の音に合わせて入力レベルが動くか確認してください。';
+   log('マイク取得成功。トラック数='+stream.getAudioTracks().length);
+   const AC=window.AudioContext||window.webkitAudioContext;
+   if(AC){ctx=new AC();const src=ctx.createMediaStreamSource(stream);const analyser=ctx.createAnalyser();analyser.fftSize=1024;src.connect(analyser);const data=new Uint8Array(analyser.fftSize);
+    const draw=()=>{analyser.getByteTimeDomainData(data);let sum=0;for(const x of data){const v=(x-128)/128;sum+=v*v;}const rms=Math.sqrt(sum/data.length);const pct=Math.min(100,Math.round(rms*350));$('level').textContent=pct+'%';$('level').className='status '+(pct>2?'ok':'warn');$('levelDetail').textContent=pct>2?'音声入力を検出しています':'入力が小さいか、ほぼ無音です';raf=requestAnimationFrame(draw);};draw();
+   }else{$('level').textContent='音声入力を取得';}
+   $('micStart').disabled=true;$('micStop').disabled=false;
+  }catch(e){$('micResult').textContent=e.name+': '+e.message;log('マイク取得失敗: '+e.name+' / '+e.message);$('level').textContent='取得失敗';$('level').className='status bad';}
+ };
+ function stopMic(){if(raf)cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();stream=null;ctx=null;$('micStart').disabled=false;$('micStop').disabled=true;$('level').textContent='停止';$('levelDetail').textContent='';log('マイクテスト停止');}
+ $('micStop').onclick=stopMic;
+ let rec=null;
+ $('speechStart').onclick=()=>{
+  if(!SR){$('speechStatus').textContent='このブラウザでは音声認識APIが見つかりません';$('speechStatus').className='status bad';log('音声認識開始不可: API非対応');return;}
+  try{
+   rec=new SR();rec.lang=$('lang').value;rec.continuous=true;rec.interimResults=true;
+   $('transcript').textContent='認識待機中…';$('speechStatus').textContent='開始要求中';$('speechStatus').className='status warn';
+   rec.onstart=()=>{ $('speechStatus').textContent='認識中';$('speechStatus').className='status ok';log('音声認識 onstart');};
+   rec.onaudiostart=()=>log('音声認識 audiostart: 音声入力開始');
+   rec.onsoundstart=()=>log('音声認識 soundstart: 音を検出');
+   rec.onspeechstart=()=>log('音声認識 speechstart: 発話を検出');
+   rec.onresult=e=>{let out='';for(let i=0;i<e.results.length;i++){out+=e.results[i][0].transcript+(e.results[i].isFinal?'\\n':'');} $('transcript').textContent=out||'認識結果なし';log('認識結果を受信');};
+   rec.onerror=e=>{const msg='音声認識エラー: '+e.error+(e.message?' / '+e.message:'');$('speechStatus').textContent=msg;$('speechStatus').className='status bad';$('speechDetail').textContent='エラーコードを記録しました。';log(msg);};
+   rec.onend=()=>{$('speechStatus').textContent='認識終了';$('speechStatus').className='status warn';$('speechStart').disabled=false;$('speechStop').disabled=true;log('音声認識 end: セッション終了');};
+   rec.start();$('speechStart').disabled=true;$('speechStop').disabled=false;
+   log('音声認識 start() 呼び出し。言語='+rec.lang);
+  }catch(e){$('speechStatus').textContent=e.name+': '+e.message;$('speechStatus').className='status bad';log('音声認識開始例外: '+e.name+' / '+e.message);$('speechStart').disabled=false;$('speechStop').disabled=true;}
+ };
+ $('speechStop').onclick=()=>{if(rec){try{rec.stop();log('音声認識 stop() 呼び出し');}catch(e){log('停止エラー: '+e.message);}}};
+ $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(logs.join('\\n'));$('copy').textContent='コピーしました';}catch(e){log('コピー失敗: '+e.message);alert('コピーできませんでした。ログを長押ししてコピーしてください。');}};
+ $('download').onclick=()=>{const blob=new Blob([logs.join('\\n')],{type:'text/plain;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='voice-diagnostic-log.txt';a.click();URL.revokeObjectURL(a.href);};
+ $('clear').onclick=()=>{logs.length=0;$('log').textContent='ログを消去しました。';};
+ log('診断ページを読み込みました');log('ブラウザ='+browserName());log('SecureContext='+window.isSecureContext);log('SpeechRecognition='+!!SR);
+})();
+</script>
+</body>
+</html>
